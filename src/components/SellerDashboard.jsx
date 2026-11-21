@@ -140,21 +140,26 @@ export default function SellerDashboard({ isAdmin }) {
                 return;
             }
 
-            // Group db items by title/isbn
+            // cliente_items no guarda ISBN: se toma del catálogo vía catalog_id para poder
+            // cruzar por código aunque el título difiera (ej. "EGOIST BIBLE" vs "EGOIST BIBLE 01").
+            const catalogIds = [...new Set(dbItems.map(i => i.catalog_id).filter(Boolean))];
+            if (catalogIds.length > 0) {
+                const eanById = {};
+                for (let k = 0; k < catalogIds.length; k += 200) {
+                    const { data: cat } = await supabase
+                        .from('catalogo_productos')
+                        .select('id, ean_oficial, ean_interno')
+                        .in('id', catalogIds.slice(k, k + 200));
+                    (cat || []).forEach(c => { eanById[c.id] = c.ean_oficial || c.ean_interno || ''; });
+                }
+                dbItems.forEach(i => {
+                    if (!i.isbn && !i.ean && eanById[i.catalog_id]) i.isbn = eanById[i.catalog_id];
+                });
+            }
+
+            // Group db items by title/isbn (se llena más abajo, una vez conocidos los ISBN del Excel)
             const flatProducts = {};
             const isbnProducts = {};
-
-            dbItems.forEach(p => {
-                const normTitle = String(p.titulo || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-                const normIsbn = String(p.isbn || p.ean || '').replace(/[^0-9]/g, '');
-                if (normTitle) {
-                    if (!flatProducts[normTitle]) flatProducts[normTitle] = { qty: 0, original: p.titulo };
-                    flatProducts[normTitle].qty += 1;
-                }
-                if (normIsbn && normIsbn.length > 5) {
-                    isbnProducts[normIsbn] = (isbnProducts[normIsbn] || 0) + 1;
-                }
-            });
 
             // 2. Fetch the Base Excel
             const response = await fetch(semanaActual.archivo_url);
@@ -254,6 +259,29 @@ export default function SellerDashboard({ isAdmin }) {
                 return;
             }
 
+            // ISBN presentes en el Excel: un pedido se cruza por ISBN solo si su código está en el Excel;
+            // si no, cae al cruce por título. Así cada pedido se cuenta una sola vez.
+            const excelIsbns = new Set();
+            productSheets.forEach(({ ws, isbnColIndex }) => {
+                if (isbnColIndex === -1) return;
+                ws.eachRow(row => {
+                    const v = String(row.getCell(isbnColIndex + 1).value || '').replace(/[^0-9]/g, '');
+                    if (v.length > 5) excelIsbns.add(v);
+                });
+            });
+
+            dbItems.forEach(p => {
+                const normTitle = String(p.titulo || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+                const normIsbn = String(p.isbn || p.ean || '').replace(/[^0-9]/g, '');
+                p._matchIsbn = normIsbn.length > 5 && excelIsbns.has(normIsbn) ? normIsbn : '';
+                if (p._matchIsbn) {
+                    isbnProducts[normIsbn] = (isbnProducts[normIsbn] || 0) + 1;
+                } else if (normTitle) {
+                    if (!flatProducts[normTitle]) flatProducts[normTitle] = { qty: 0, original: p.titulo };
+                    flatProducts[normTitle].qty += 1;
+                }
+            });
+
             let matchedCount = 0;
             const filledProducts = new Set();
             const redItemsFound = [];
@@ -279,7 +307,7 @@ export default function SellerDashboard({ isAdmin }) {
                         matchedQty = isbnProducts[cellIsbn];
                         productKey = `isbn:${cellIsbn}`;
                         dbItems.forEach(db => {
-                            if (String(db.isbn || db.ean || '').replace(/[^0-9]/g, '') === cellIsbn) matchedDbItems.push(db);
+                            if (db._matchIsbn === cellIsbn) matchedDbItems.push(db);
                         });
                     } else if (cellTitle) {
                         const normCellTitle = String(cellTitle).toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -287,7 +315,7 @@ export default function SellerDashboard({ isAdmin }) {
                             matchedQty = flatProducts[normCellTitle].qty;
                             productKey = `title:${normCellTitle}`;
                             dbItems.forEach(db => {
-                                if (String(db.titulo || '').toLowerCase().replace(/[^a-z0-9]/g, '') === normCellTitle) matchedDbItems.push(db);
+                                if (!db._matchIsbn && String(db.titulo || '').toLowerCase().replace(/[^a-z0-9]/g, '') === normCellTitle) matchedDbItems.push(db);
                             });
                         }
                     }
@@ -362,10 +390,9 @@ export default function SellerDashboard({ isAdmin }) {
             const missingItems = [];
             dbItems.forEach(db => {
                 const normTitle = String(db.titulo || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-                const normIsbn = String(db.isbn || db.ean || '').replace(/[^0-9]/g, '');
                 let found = false;
-                if (normIsbn && normIsbn.length > 5 && filledProducts.has(`isbn:${normIsbn}`)) found = true;
-                if (normTitle && filledProducts.has(`title:${normTitle}`)) found = true;
+                if (db._matchIsbn && filledProducts.has(`isbn:${db._matchIsbn}`)) found = true;
+                if (!db._matchIsbn && normTitle && filledProducts.has(`title:${normTitle}`)) found = true;
                 
                 if (!found && !redItemsFound.find(r => r.id === db.id)) {
                     missingItems.push(db);
