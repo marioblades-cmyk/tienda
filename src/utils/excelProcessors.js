@@ -478,6 +478,11 @@ export function processPlaneta(rows) {
             if (uniqueNonNull.length === 1 && uniqueNonNull[0].includes('NOVEDADES')) {
                 started = true;
                 currentSection = uniqueNonNull[0];
+            } else if (row[0] && ['TITULO', 'TITLE'].includes(String(row[0]).trim().toUpperCase())) {
+                // A veces Planeta pone las novedades del mes directo bajo el encabezado,
+                // sin fila "NOVEDADES ..." — arrancamos igual para no saltarlas.
+                started = true;
+                currentSection = 'NOVEDADES';
             } else {
                 skippedBefore++;
             }
