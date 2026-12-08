@@ -546,25 +546,16 @@ export default function FlujoCajaView({ user, profile }) {
             }]).select().single();
             if (egresoError) throw egresoError;
 
-            if (esPersonal) {
-                // El efectivo sale del cajón pero no entra a ninguna cuenta digital:
-                // solo se registra el egreso (excluido de los totales operativos por origen 'Transferencia').
-                setMovimientos(prev => [egresoData, ...prev]);
-                setShowRetiroModal(false);
-                setRetiroForm({ monto: '', destino: 'Yasta (QR)' });
-                showToast(`Retiro de Bs ${monto.toLocaleString()} → Efectivo personal registrado`, 'success');
-                return;
-            }
-
-            // 2. Registrar INGRESO en la cuenta destino (entra al digital)
+            // 2. Registrar INGRESO en la cuenta destino. "Efectivo personal" es una cuenta más
+            //    (método 'Efectivo Personal' en Conciliación): el dinero sale del cajón y entra ahí.
             const { data: ingresoData, error: ingresoError } = await supabase.from('caja_movimientos').insert([{
-                turno_id: turnoActivo.id,
+                turno_id: esPersonal ? null : turnoActivo.id,
                 tipo: 'INGRESO',
-                categoria: 'Retiro a Digital',
-                concepto: `Ingreso desde Efectivo → ${retiroForm.destino}`,
+                categoria: esPersonal ? 'Retiro Personal' : 'Retiro a Digital',
+                concepto: `Ingreso desde Efectivo → ${esPersonal ? 'Efectivo Personal' : retiroForm.destino}`,
                 monto,
                 vendedor_id: user?.id,
-                metodo_pago: retiroForm.destino,
+                metodo_pago: esPersonal ? 'Efectivo Personal' : retiroForm.destino,
                 origen: 'Transferencia',
             }]).select().single();
             if (ingresoError) throw ingresoError;
