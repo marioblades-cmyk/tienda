@@ -310,7 +310,9 @@ export default function SellerDashboard({ isAdmin }) {
                             if (db._matchIsbn === cellIsbn) matchedDbItems.push(db);
                         });
                     } else if (cellTitle) {
-                        const normCellTitle = String(cellTitle).toLowerCase().replace(/[^a-z0-9]/g, '');
+                        // Celdas con formato mixto vienen como { richText: [...] }
+                        const titleText = Array.isArray(cellTitle?.richText) ? cellTitle.richText.map(r => r.text || '').join('') : String(cellTitle);
+                        const normCellTitle = titleText.toLowerCase().replace(/[^a-z0-9]/g, '');
                         if (flatProducts[normCellTitle] !== undefined) {
                             matchedQty = flatProducts[normCellTitle].qty;
                             productKey = `title:${normCellTitle}`;

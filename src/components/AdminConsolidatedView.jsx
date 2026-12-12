@@ -6,6 +6,19 @@ import ExcelJS from 'exceljs';
 import { catalogService } from '../services/catalogService';
 
 // Normaliza títulos para comparación robusta: sin acentos, guiones→espacio, espacios múltiples→uno
+// Texto de una celda ExcelJS. Las celdas con formato mixto (p.ej. "LOS DIARIOS DE LA BOTICARIA 1 "
+// + "(NOVELA)" en negrita) vienen como { richText: [...] } y String() daba "[object Object]".
+const cellText = (v) => {
+    if (v === null || v === undefined) return '';
+    if (typeof v === 'object') {
+        if (Array.isArray(v.richText)) return v.richText.map(r => r.text || '').join('');
+        if (v.text !== undefined) return cellText(v.text);       // hipervínculos
+        if (v.result !== undefined) return cellText(v.result);   // fórmulas
+        return '';
+    }
+    return String(v);
+};
+
 const normalizeTitle = (str) =>
     (str || '')
         .toLowerCase()
@@ -707,7 +720,7 @@ export default function AdminConsolidatedView({ sellerIdFilter = null }) {
                         if (val.includes('título') || val.includes('detalle') || val.includes('editorial')) return;
                     }
 
-                    const cellTitle = row.getCell(titleColIndex + 1).value;
+                    const cellTitle = cellText(row.getCell(titleColIndex + 1).value);
                     const cellIsbn = isbnColIndex !== -1 ? String(row.getCell(isbnColIndex + 1).value || '').replace(/[^0-9]/g, '') : null;
                     const cellPrice = priceColIndex !== -1 ? Number(row.getCell(priceColIndex + 1).value) || 0 : 0;
                     
@@ -838,11 +851,11 @@ export default function AdminConsolidatedView({ sellerIdFilter = null }) {
 
                             // Si no hay precio en el Excel, buscamos en nuestro mapa para no perder la verificación
                             if (price === 0) {
-                                const cellTitle = String(row.getCell(titleColIndex + 1).value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+                                const cellTitle = cellText(row.getCell(titleColIndex + 1).value).toLowerCase().replace(/[^a-z0-9]/g, '');
                                 if (flatProducts[cellTitle]) price = flatProducts[cellTitle].precio;
                             }
 
-                            if (price === 0) unpricedTitles.push({ hoja: ws.name, titulo: String(row.getCell(titleColIndex + 1).value || ''), qty });
+                            if (price === 0) unpricedTitles.push({ hoja: ws.name, titulo: cellText(row.getCell(titleColIndex + 1).value), qty });
                             sheetTotal += (qty * price);
                         }
                     });
