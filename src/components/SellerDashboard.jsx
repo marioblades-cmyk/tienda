@@ -370,9 +370,13 @@ export default function SellerDashboard({ isAdmin }) {
 
                     if (matchedQty !== undefined && !filledProducts.has(productKey)) {
                         if (isRed(titleCell)) {
-                            row.getCell(qtyColIndex + 1).value = 0;
+                            const qtyCell = row.getCell(qtyColIndex + 1);
+                            qtyCell.value = 0;
                             filledProducts.add(productKey);
                             matchedDbItems.forEach(db => {
+                                // Guardamos la celda: si el usuario elige "Mantener como Pedido",
+                                // se escribe la cantidad en vez de dejar 0.
+                                db._redQtyCell = qtyCell;
                                 if (!redItemsFound.find(r => r.id === db.id)) redItemsFound.push(db);
                             });
                         } else {
@@ -433,8 +437,12 @@ export default function SellerDashboard({ isAdmin }) {
             const { missingItems, redItems, resolutions, workbook, semanaActual, nombreVendedor, matchedCount } = conflictState;
             const allConflictItems = [...missingItems, ...redItems];
 
+            // Mismo valor por defecto que muestra el selector: rojo → PAUSAR, faltante → MANTENER
+            const isRedItem = (item) => redItems.some(r => r.id === item.id);
+            const actionOf = (item) => resolutions[item.id] || (isRedItem(item) ? 'PAUSAR' : 'MANTENER');
+
             for (const item of allConflictItems) {
-                const action = resolutions[item.id] || 'MANTENER';
+                const action = actionOf(item);
                 if (action === 'PAUSAR') {
                     await supabase.from('cliente_items').update({ estado: 'EN PAUSA' }).eq('id', item.id);
                 } else if (action === 'MOVER') {
@@ -448,7 +456,16 @@ export default function SellerDashboard({ isAdmin }) {
                 }
             }
 
-            await executeDownload(workbook, semanaActual, nombreVendedor, matchedCount);
+            // Ítems en rojo que se mantienen: se piden igual (cantidad = nº de pedidos mantenidos)
+            const keptByCell = new Map();
+            redItems.forEach(item => {
+                if (actionOf(item) === 'MANTENER' && item._redQtyCell) {
+                    keptByCell.set(item._redQtyCell, (keptByCell.get(item._redQtyCell) || 0) + 1);
+                }
+            });
+            keptByCell.forEach((qty, cell) => { cell.value = qty; });
+
+            await executeDownload(workbook, semanaActual, nombreVendedor, matchedCount + keptByCell.size);
             setConflictState(null);
             fetchSemanaYPedidos();
         } catch (error) {
@@ -487,18 +504,40 @@ export default function SellerDashboard({ isAdmin }) {
 
             if (dbErr) throw dbErr;
 
-            // 2. Group DB items by title
+            // 2. Cruce por ISBN cuando el código está en el Excel (el título del catálogo puede
+            //    diferir del de la editorial, p.ej. "DIARIOS DE LA BOTICARIA 1, LOS" vs
+            //    "LOS DIARIOS DE LA BOTICARIA 1 (NOVELA)"); si no, cae al título.
+            const normIsbn = (v) => String(v ?? '').replace(/[^0-9]/g, '');
+            const excelIsbns = new Set(excelItems.map(i => normIsbn(i.isbn_raw)).filter(v => v.length > 5));
+            const eanById = {};
+            const catIds = [...new Set((dbItems || []).map(i => i.catalog_id).filter(Boolean))];
+            for (let k = 0; k < catIds.length; k += 200) {
+                const { data: cat } = await supabase
+                    .from('catalogo_productos')
+                    .select('id, ean_oficial, ean_interno')
+                    .in('id', catIds.slice(k, k + 200));
+                (cat || []).forEach(c => { eanById[c.id] = normIsbn(c.ean_oficial || c.ean_interno); });
+            }
+            const keyTitle = (t) => String(t || '').toLowerCase().trim();
+            const titleByKey = {};
+
             const dbGrouped = {};
             (dbItems || []).forEach(i => {
-                const key = i.titulo.toLowerCase().trim();
+                const ean = eanById[i.catalog_id] || '';
+                const key = ean && excelIsbns.has(ean) ? `isbn:${ean}` : keyTitle(i.titulo);
                 dbGrouped[key] = (dbGrouped[key] || 0) + 1;
+                if (!titleByKey[key]) titleByKey[key] = i.titulo;
             });
 
-            // 3. Group Excel items by title
+            // 3. Group Excel items (mismo criterio de clave)
+            //    El ISBN del Excel solo se usa si algún pedido de cliente cruzó por ese ISBN;
+            //    si no, se compara por título como siempre.
             const excelGrouped = {};
             excelItems.forEach(i => {
-                const key = i.titulo.toLowerCase().trim();
+                const ean = normIsbn(i.isbn_raw);
+                const key = ean.length > 5 && dbGrouped[`isbn:${ean}`] !== undefined ? `isbn:${ean}` : keyTitle(i.titulo);
                 excelGrouped[key] = (excelGrouped[key] || 0) + i.cantidad;
+                titleByKey[key] = i.titulo;
             });
 
             // 4. Compare
@@ -508,8 +547,7 @@ export default function SellerDashboard({ isAdmin }) {
             allTitles.forEach(key => {
                 const dbQty = dbGrouped[key] || 0;
                 const exQty = excelGrouped[key] || 0;
-                const titleOrig = excelItems.find(i => i.titulo.toLowerCase().trim() === key)?.titulo 
-                                 || dbItems.find(i => i.titulo.toLowerCase().trim() === key)?.titulo;
+                const titleOrig = titleByKey[key] || key;
 
                 if (dbQty > exQty) {
                     discrepancies.push({
