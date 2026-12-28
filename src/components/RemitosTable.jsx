@@ -11,14 +11,23 @@ function num(v) {
     return parseFloat(String(v).replace(/[^0-9.-]/g, '')) || 0;
 }
 
+// Confirmación vinculada a un pedido: revisa TODOS los paréntesis del nombre y usa el que
+// coincide con una semana. El archivo puede traer un "(1)" de descarga repetida antes.
+function buscarConfirmacion(pedido, confMap) {
+    for (const m of (pedido || '').matchAll(/\(([^)]+)\)/g)) {
+        const conf = confMap[m[1].trim()];
+        if (conf) return conf;
+    }
+    return null;
+}
+
 // Costo logístico real por unidad de una fila de remito.
 // Cruza el nombre de confirmación (texto entre paréntesis del campo "pedido")
 // con el mapa de confirmaciones para obtener envío y unidades.
 // Devuelve null si falta cualquier dato (no debe contar para el promedio).
 function calcCostoUnidad(r, confMap, rows) {
     if (!confMap) return null;
-    const m = (r.pedido || '').match(/\(([^)]+)\)/); // texto entre paréntesis
-    if (!m) return null;                              // sin nombre de confirmación
+    if (!buscarConfirmacion(r.pedido, confMap)) return null; // sin confirmación vinculada
     const costoBS = num(r.compre) * num(r.cambio);
     const fleteBS = num(r.cg) * FG + num(r.cm) * FM + num(r.cp) * FP;
     const totalBS = costoBS + fleteBS;
@@ -33,9 +42,7 @@ function calcCostoUnidad(r, confMap, rows) {
 
     let unidades = 0, envioArs = 0, huboConf = false;
     filasCompartidas.forEach(x => {
-        const mm = (x.pedido || '').match(/\(([^)]+)\)/);
-        if (!mm) return;
-        const conf = confMap[mm[1].trim()];
+        const conf = buscarConfirmacion(x.pedido, confMap);
         if (conf && conf.unidades) {
             unidades += conf.unidades;
             envioArs = Math.max(envioArs, num(conf.envio));
