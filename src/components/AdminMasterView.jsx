@@ -343,6 +343,48 @@ export default function AdminMasterView() {
                 masterItems.filter(it => it.cantidad > 0).map(it => normalizeTitle(it.titulo))
             );
 
+            // El distribuidor a veces cambia el título de un mismo libro entre semanas
+            // ("DIARIOS DE LA BOTICARIA 2, LOS" → "LOS DIARIOS DE LA BOTICARIA 2 (NOVELA)").
+            // Si el título no coincide, se busca por ISBN qué otros títulos tiene ese libro en el catálogo.
+            const limpiarIsbn = (v) => {
+                const d = String(v || '').replace(/\D/g, '');
+                return d.length === 13 ? d : '';
+            };
+            const enLotes = async (columna, valores) => {
+                const filas = [];
+                for (let i = 0; i < valores.length; i += 100) {
+                    const { data, error: catErr } = await supabase
+                        .from('catalogo_productos')
+                        .select('id, titulo, ean_oficial')
+                        .in(columna, valores.slice(i, i + 100));
+                    if (catErr) throw catErr;
+                    filas.push(...(data || []));
+                }
+                return filas;
+            };
+            const catalogIds = [...new Set((clientItems || []).map(it => it.catalog_id).filter(Boolean))];
+            const isbnPorCatalogId = {};
+            (await enLotes('id', catalogIds)).forEach(p => { isbnPorCatalogId[p.id] = limpiarIsbn(p.ean_oficial); });
+            const isbnDe = (item) => limpiarIsbn(item.isbn_raw) || isbnPorCatalogId[item.catalog_id] || '';
+
+            const isbns = [...new Set([...(clientItems || []), ...(mayoristaItems || [])].map(isbnDe).filter(Boolean))];
+            const titulosPorIsbn = {};
+            (await enLotes('ean_oficial', isbns)).forEach(p => {
+                const isbn = limpiarIsbn(p.ean_oficial);
+                (titulosPorIsbn[isbn] = titulosPorIsbn[isbn] || []).push(normalizeTitle(p.titulo));
+            });
+            // Hay ISBN mal cargados que comparten tomos distintos: si ambos títulos traen número, alguno debe coincidir.
+            const mismoTomo = (a, b) => {
+                const na = (a.match(/\d+/g) || []).map(Number);
+                const nb = (b.match(/\d+/g) || []).map(Number);
+                return na.length === 0 || nb.length === 0 || na.some(n => nb.includes(n));
+            };
+            const estaConfirmado = (item) => {
+                const titulo = normalizeTitle(item.titulo);
+                if (masterTitles.has(titulo)) return true;
+                return (titulosPorIsbn[isbnDe(item)] || []).some(t => masterTitles.has(t) && mismoTomo(titulo, t));
+            };
+
             let confirmedCount = 0;
             let cutCount = 0;
             let skippedCount = 0;
@@ -355,8 +397,7 @@ export default function AdminMasterView() {
                         continue;
                     }
 
-                    const itemTitle = normalizeTitle(item.titulo);
-                    const isConfirmed = masterTitles.has(itemTitle);
+                    const isConfirmed = estaConfirmado(item);
 
                     let nuevoEstado = isConfirmed ? `CONFIRMADO ${wName}`.trim() : 'RECORTADO';
 
