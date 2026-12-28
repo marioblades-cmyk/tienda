@@ -4,6 +4,8 @@
 
 const numeros = (titulo) => (String(titulo || '').match(/\d+/g) || []).map(Number);
 
+export const claveTitulo = (titulo) => String(titulo || '').toLowerCase().replace(/\s+/g, ' ').trim();
+
 const limpiarIsbn = (valor) => {
     const digitos = String(valor || '').replace(/\D/g, '');
     return digitos.length === 13 ? digitos : '';
@@ -51,10 +53,25 @@ export function reutilizarFichas(analysis, fichas) {
 
             const ficha = candidatas.find(f => (f.stock_fisico || 0) > 0) || candidatas[0];
             idsUsados.add(ficha.product_id);
-            renombradas.push({ antes: ficha.titulo, ahora: item.titulo, product_id: ficha.product_id });
+            renombradas.push({ id: ficha.id, product_id: ficha.product_id, antes: ficha.titulo, ahora: item.titulo });
             item.product_id = ficha.product_id;
             item.titulo_cambiado = true;
         });
     });
     return renombradas;
+}
+
+/**
+ * Pasa al título nuevo los ítems que vienen con uno anterior.
+ * `tituloNuevo` es un objeto { claveTitulo(anterior): títuloActual }.
+ */
+export function actualizarTitulos(items, tituloNuevo) {
+    let cambios = 0;
+    const actualizados = (items || []).map(item => {
+        const nuevo = tituloNuevo[claveTitulo(item.titulo)];
+        if (!nuevo || nuevo === item.titulo) return item;
+        cambios++;
+        return { ...item, titulo: nuevo };
+    });
+    return { items: actualizados, cambios };
 }

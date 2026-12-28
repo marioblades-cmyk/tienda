@@ -1,6 +1,7 @@
 import React, { useState, useCallback, useEffect } from 'react';
 import { supabase } from '../services/supabase';
 import { mismoTomo } from '../utils/fichasRepetidas';
+import { conTitulosActuales } from '../services/titulosService';
 import { useDropzone } from 'react-dropzone';
 import * as xlsx from 'xlsx';
 import { Upload, Database, CheckCircle2, AlertCircle, X, Loader2, Calendar, Trash2, Edit2, Check, RefreshCw, TrendingUp, DollarSign } from 'lucide-react';
@@ -431,6 +432,9 @@ export default function AdminMasterView() {
         setError('');
 
         try {
+            // Si la confirmación trae nombres anteriores, se guarda con el título actual del catálogo
+            const itemsActuales = await conTitulosActuales(previewData.items);
+
             // 1. Save to master_confirmaciones
             const { error: dbError } = await supabase.from('master_confirmaciones').insert([{
                 semana_id: selectedSemana,
@@ -440,7 +444,7 @@ export default function AdminMasterView() {
                 costo_envio: previewData.costoEnvio,
                 envio_texto: previewData.envioTexto,
                 cajas_qty: previewData.cajasQty,
-                datos_json: previewData.items
+                datos_json: itemsActuales
             }]);
 
             if (dbError) throw dbError;
@@ -497,7 +501,7 @@ export default function AdminMasterView() {
             await supabase.from('app_state').upsert({ id: 'remitos', data: remRows });
 
             // 4. NUEVO: Sincronización automática de pedidos de clientes tras guardar
-            await syncOrdersWithMaster(selectedSemana, previewData.items);
+            await syncOrdersWithMaster(selectedSemana, itemsActuales);
             
             setSuccess("Base Maestra guardada y pedidos de clientes sincronizados.");
             setPreviewData(null);

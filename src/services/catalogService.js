@@ -3,6 +3,7 @@ import * as XLSX from 'xlsx';
 import ExcelJS from 'exceljs';
 import { SHEET_PROCESSORS } from '../utils/excelProcessors';
 import { reutilizarFichas } from '../utils/fichasRepetidas';
+import { propagarTitulos } from './titulosService';
 
 const CACHE_KEY = 'mcb_catalog_full_cache';
 const CACHE_TIME_KEY = 'mcb_catalog_cache_time';
@@ -843,7 +844,7 @@ export const catalogService = {
         for (let desde = 0; ; desde += 1000) {
             const { data, error } = await supabase
                 .from('catalogo_productos')
-                .select('product_id, titulo, ean_oficial, editorial, stock_fisico')
+                .select('id, product_id, titulo, ean_oficial, editorial, stock_fisico')
                 .order('id')
                 .range(desde, desde + 999);
             if (error) throw error;
@@ -851,7 +852,11 @@ export const catalogService = {
             if (!data || data.length < 1000) break;
         }
         const renombradas = reutilizarFichas(analysis, fichas);
-        if (renombradas.length > 0) console.log(`🔗 ${renombradas.length} fichas con título nuevo:`, renombradas);
+        if (renombradas.length > 0) {
+            console.log(`🔗 ${renombradas.length} fichas con título nuevo:`, renombradas);
+            // Antes de renombrar las fichas: si algo falla, al volver a subir el Excel se detectan de nuevo.
+            await propagarTitulos(renombradas);
+        }
         
         // --- LÓGICA DE LIMPIEZA SEMANAL ---
         if (semanaId) {
