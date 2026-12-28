@@ -1,5 +1,6 @@
 import React, { useState, useCallback, useEffect } from 'react';
 import { supabase } from '../services/supabase';
+import { mismoTomo } from '../utils/fichasRepetidas';
 import { useDropzone } from 'react-dropzone';
 import * as xlsx from 'xlsx';
 import { Upload, Database, CheckCircle2, AlertCircle, X, Loader2, Calendar, Trash2, Edit2, Check, RefreshCw, TrendingUp, DollarSign } from 'lucide-react';
@@ -373,12 +374,6 @@ export default function AdminMasterView() {
                 const isbn = limpiarIsbn(p.ean_oficial);
                 (titulosPorIsbn[isbn] = titulosPorIsbn[isbn] || []).push(normalizeTitle(p.titulo));
             });
-            // Hay ISBN mal cargados que comparten tomos distintos: si ambos títulos traen número, alguno debe coincidir.
-            const mismoTomo = (a, b) => {
-                const na = (a.match(/\d+/g) || []).map(Number);
-                const nb = (b.match(/\d+/g) || []).map(Number);
-                return na.length === 0 || nb.length === 0 || na.some(n => nb.includes(n));
-            };
             const estaConfirmado = (item) => {
                 const titulo = normalizeTitle(item.titulo);
                 if (masterTitles.has(titulo)) return true;

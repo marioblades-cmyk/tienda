@@ -2,6 +2,7 @@ import { supabase } from './supabase';
 import * as XLSX from 'xlsx';
 import ExcelJS from 'exceljs';
 import { SHEET_PROCESSORS } from '../utils/excelProcessors';
+import { reutilizarFichas } from '../utils/fichasRepetidas';
 
 const CACHE_KEY = 'mcb_catalog_full_cache';
 const CACHE_TIME_KEY = 'mcb_catalog_cache_time';
@@ -835,6 +836,22 @@ export const catalogService = {
      */
     async syncWithMaster(analysis, userId, filename = null, semanaId = null) {
         console.log('🔄 Iniciando Sincronización Inteligente...');
+
+        // Tomos que el distribuidor renombró: se actualiza su ficha en vez de crear otra.
+        // Se lee de la base y no de la caché, y antes de cambiar nada: si falla, no se sincroniza a medias.
+        const fichas = [];
+        for (let desde = 0; ; desde += 1000) {
+            const { data, error } = await supabase
+                .from('catalogo_productos')
+                .select('product_id, titulo, ean_oficial, editorial, stock_fisico')
+                .order('id')
+                .range(desde, desde + 999);
+            if (error) throw error;
+            fichas.push(...(data || []));
+            if (!data || data.length < 1000) break;
+        }
+        const renombradas = reutilizarFichas(analysis, fichas);
+        if (renombradas.length > 0) console.log(`🔗 ${renombradas.length} fichas con título nuevo:`, renombradas);
         
         // --- LÓGICA DE LIMPIEZA SEMANAL ---
         if (semanaId) {
@@ -925,7 +942,7 @@ export const catalogService = {
 
                 const esNovedad = item.categoria_principal === 'NOVEDADES';
                 const esAgotado = item.agotado_distribuidor === true;
-                const tieneCambios = item.comparison !== 'sin_cambios' || esReimpresion || esNovedad || esAgotado;
+                const tieneCambios = item.comparison !== 'sin_cambios' || esReimpresion || esNovedad || esAgotado || item.titulo_cambiado;
 
                 if (tieneCambios && !seenIds.has(item.product_id)) {
                     seenIds.add(item.product_id);
