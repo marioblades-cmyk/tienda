@@ -12,6 +12,8 @@ import * as XLSX from 'xlsx';
 // Efectivo Personal = billetera del admin para pagos del negocio
 const METODOS = ['Efectivo', 'Yasta (QR)', 'Banco Unión (QR/Transf)', 'BNB', 'Efectivo Personal', 'Otros'];
 const ORIGENES = ['Tienda', 'Pedidos', 'Préstamos', 'Envios', 'Proveedores', 'Transferencia'];
+// Los ajustes de conciliación corrigen el saldo de una cuenta: suman al saldo, no al balance neto.
+const esAjusteConciliacion = m => m.categoria === 'Ajuste conciliación';
 const METHOD_ICON  = { 'Efectivo': '💵', 'Yasta (QR)': '📲', 'Banco Unión (QR/Transf)': '🏦', 'BNB': '🏛️', 'Efectivo Personal': '👛', 'Otros': '💳' };
 const METHOD_COLOR = {
     'Efectivo':                 'bg-success/10 text-success border-success/20',
@@ -358,11 +360,13 @@ function MovimientosTab({ turnoActivo }) {
             const esCobroPrest = m.tipo === 'INGRESO' && m.categoria === 'Cobro Préstamo';
             const esPrestOtorg = m.tipo === 'EGRESO' && m.categoria === 'Préstamo Otorgado';
             
-            const incluidoEnBalance = !esTransf && !esCobroPrest && !esPrestOtorg;
+            const esAjuste = esAjusteConciliacion(m);
+            const incluidoEnBalance = !esTransf && !esCobroPrest && !esPrestOtorg && !esAjuste;
             let motivoExclusion = '';
             if (esTransf) motivoExclusion = 'Excluido por origen de Transferencia';
             else if (esCobroPrest) motivoExclusion = 'Excluido por categoría Cobro Préstamo';
             else if (esPrestOtorg) motivoExclusion = 'Excluido por categoría Préstamo Otorgado';
+            else if (esAjuste) motivoExclusion = 'Excluido por ser ajuste de conciliación';
 
             return {
                 'Fecha / Hora': m.created_at ? new Date(m.created_at).toLocaleString('es-BO') : '',
@@ -383,8 +387,8 @@ function MovimientosTab({ turnoActivo }) {
         XLSX.writeFile(wb, `Movimientos_${dateFrom}_al_${dateTo}.xlsx`);
     };
 
-    const totalIngresos        = movimientos.filter(m => m.tipo === 'INGRESO' && m.categoria !== 'Cobro Préstamo' && m.origen !== 'Transferencia').reduce((s, m) => s + (parseFloat(m.monto) || 0), 0);
-    const totalEgresos         = movimientos.filter(m => m.tipo === 'EGRESO' && m.categoria !== 'Préstamo Otorgado' && m.origen !== 'Transferencia').reduce((s, m) => s + (parseFloat(m.monto) || 0), 0);
+    const totalIngresos        = movimientos.filter(m => m.tipo === 'INGRESO' && m.categoria !== 'Cobro Préstamo' && m.origen !== 'Transferencia' && !esAjusteConciliacion(m)).reduce((s, m) => s + (parseFloat(m.monto) || 0), 0);
+    const totalEgresos         = movimientos.filter(m => m.tipo === 'EGRESO' && m.categoria !== 'Préstamo Otorgado' && m.origen !== 'Transferencia' && !esAjusteConciliacion(m)).reduce((s, m) => s + (parseFloat(m.monto) || 0), 0);
     const totalPrestamosOtorg  = movimientos.filter(m => m.tipo === 'EGRESO' && m.categoria === 'Préstamo Otorgado').reduce((s, m) => s + (parseFloat(m.monto) || 0), 0);
     const totalPrestamosRecibidos = movimientos.filter(m => m.tipo === 'INGRESO' && m.categoria === 'Cobro Préstamo').reduce((s, m) => s + (parseFloat(m.monto) || 0), 0);
     const balanceNeto          = totalIngresos - totalEgresos;
@@ -392,14 +396,14 @@ function MovimientosTab({ turnoActivo }) {
     const porMetodo = METODOS.map(met => ({
         metodo: met,
         total: movimientos
-            .filter(m => m.tipo === 'INGRESO' && m.categoria !== 'Cobro Préstamo' && m.origen !== 'Transferencia' && (m.metodo_pago || 'Efectivo') === met)
+            .filter(m => m.tipo === 'INGRESO' && m.categoria !== 'Cobro Préstamo' && m.origen !== 'Transferencia' && !esAjusteConciliacion(m) && (m.metodo_pago || 'Efectivo') === met)
             .reduce((s, m) => s + (parseFloat(m.monto) || 0), 0)
     })).filter(m => m.total > 0);
 
     const porOrigen = ORIGENES.filter(ori => ori !== 'Transferencia').map(ori => ({
         origen: ori,
         total: movimientos
-            .filter(m => m.tipo === 'INGRESO' && m.categoria !== 'Cobro Préstamo' && m.origen !== 'Transferencia' && (m.origen || 'Tienda') === ori)
+            .filter(m => m.tipo === 'INGRESO' && m.categoria !== 'Cobro Préstamo' && m.origen !== 'Transferencia' && !esAjusteConciliacion(m) && (m.origen || 'Tienda') === ori)
             .reduce((s, m) => s + (parseFloat(m.monto) || 0), 0)
     })).filter(o => o.total > 0);
 
