@@ -302,7 +302,9 @@ function MovimientosTab({ turnoActivo }) {
                     monto: amt,
                     concepto: editMov.concepto,
                     metodo_pago: editMov.metodo_pago,
-                }).eq('caja_mov_id', editMov.id);
+                }).eq('caja_mov_id', editMov.id)
+                    // Solo el pago principal: las partes del reparto comparten caja_mov_id y no deben pisarse.
+                    .not('concepto', 'ilike', 'Asignado a:%');
             } else if (editMov.categoria === 'Préstamo Otorgado') {
                 // Sincronizar con el préstamo (monto prestado y método de origen)
                 await supabase.from('prestamos').update({
