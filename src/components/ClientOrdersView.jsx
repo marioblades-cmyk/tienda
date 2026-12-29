@@ -3,6 +3,7 @@ import { supabase } from '../services/supabase';
 import { catalogService } from '../services/catalogService';
 import { Search, Plus, ShoppingBag, CheckSquare, MessageCircle, ChevronDown, ChevronUp, Trash2, Edit2, Check, X, Box, RefreshCw, Info, Layers, Hash, Calendar, ArrowRight, Wallet, Lock, RotateCcw, AlertCircle, ShoppingCart, TrendingUp, Loader2, Link2 } from 'lucide-react';
 import { cotizarLink } from '../utils/buscalibre';
+import { repartirMonto, asignaDeMas } from '../utils/repartoPago';
 import LiquidacionSocio from './LiquidacionSocio';
 import { useAuth } from '../hooks/useAuth';
 import { ffecha, fhora, ffechaLarga, ffechaHora, fstamp } from '../utils/dateUtils';
@@ -1430,6 +1431,10 @@ export default function ClientOrdersView() {
                             titulo: eq.titulo,
                         };
                     });
+                // Freno: nunca marcar en los ítems más plata de la que entra en caja
+                if (asignaDeMas(itemsPayload, amt)) {
+                    return alert(`Lo asignado a los ítems supera el monto recibido (BS ${formatS(amt)}). Revisá los montos antes de confirmar.`);
+                }
             }
 
             // ⚛️ LLAMADA ATÓMICA: el movimiento de caja + el pago + los ítems se hacen
@@ -4766,7 +4771,13 @@ export default function ClientOrdersView() {
                                             <input
                                                 type="number"
                                                 value={payMonto}
-                                                onChange={e=>setPayMonto(e.target.value)}
+                                                onChange={e => {
+                                                    setPayMonto(e.target.value);
+                                                    // En "Pagar Ítems" el monto recibido se reparte entre los tomos marcados
+                                                    if (payMode === 'items') {
+                                                        setItemPayAmounts(repartirMonto(sortedItems.filter(i => selectedPayItems.includes(i.id)), e.target.value));
+                                                    }
+                                                }}
                                                 className="flex-1 bg-transparent text-2xl text-right font-black font-mono text-primary outline-none placeholder:text-primary/20"
                                                 placeholder="0.00"
                                                 autoFocus
