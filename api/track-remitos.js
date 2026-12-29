@@ -6,7 +6,7 @@ import { createClient } from '@supabase/supabase-js';
 const SUPABASE_URL = process.env.VITE_SUPABASE_URL;
 const SUPABASE_KEY = process.env.VITE_SUPABASE_ANON_KEY;
 const TELEGRAM_TOKEN = '8853375009:AAFB8TvpVxgwA5E3g11ifoJ5qGNR-5zVCSA';
-const TELEGRAM_CHAT = '6025198555';
+const TELEGRAM_CHAT = '8259249931';
 const FLECHA_TOKEN = 'DB1347515B35A29E391339D7F41AD05DB5E27CD0'; // token público del tracking de FlechaCarga
 const CRON_SECRET = 'mcb-remitos-2026';   // debe coincidir con el ?key= que pongas en cron-job.org
 const VENTANA = 12;                       // mira solo los N remitos más recientes (para no revisar el historial viejo).
